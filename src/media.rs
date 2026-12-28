@@ -1,14 +1,17 @@
 use crate::{
     audio::{clock, Mixer},
-    component, Result,
+    component, launch, Result,
 };
 use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
-    process::{Command, Stdio},
-    sync::{atomic::AtomicBool, mpsc},
+    process::Command,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -49,8 +52,6 @@ fn encoder(cmd: &mut Command, pro: bool) {
         if pro { "60M" } else { "18M" },
         "-g",
         if pro { "120" } else { "60" },
-        "-bf",
-        "2",
         "-profile:v",
         "high",
         "-c:a",
@@ -67,7 +68,7 @@ pub fn record(
     dir: &Path,
     stop: &AtomicBool,
     ready: impl FnOnce(),
-) -> Result<()> {
+) -> Result<bool> {
     unsafe {
         CoInitializeEx(None, COINIT_MULTITHREADED).ok()?;
     }
@@ -78,6 +79,22 @@ pub fn record(
     result
 }
 
+//首帧之前仍能响应停止按钮或快捷键，取消时不打开空白预览。
+fn first_frame(rx: &mpsc::Receiver<i64>, stop: &AtomicBool) -> Result<Option<i64>> {
+    let start = Instant::now();
+    while !stop.load(Ordering::Acquire) {
+        match rx.recv_timeout(Duration::from_millis(40)) {
+            Ok(base) => return Ok(Some(base)),
+            Err(mpsc::RecvTimeoutError::Disconnected) => return Err("采集进程在首帧前退出".into()),
+            Err(mpsc::RecvTimeoutError::Timeout) if start.elapsed().as_secs() >= 12 => {
+                return Err("未收到首帧，请确认所选窗口可见且允许捕获。".into());
+            }
+            Err(_) => (),
+        }
+    }
+    Ok(None)
+}
+
 //用首帧标记对齐 WASAPI 时钟，音频管道关闭后由编码器完成 MP4 封装。
 fn capture(
     target: Target,
@@ -85,7 +102,7 @@ fn capture(
     dir: &Path,
     stop: &AtomicBool,
     ready: impl FnOnce(),
-) -> Result<()> {
+) -> Result<bool> {
     let mut mixer = Mixer::new(system, mic)?;
     let fps = if pro { 60 } else { 30 };
     let graph = format!(
@@ -106,8 +123,6 @@ fn capture(
         "d3d11va=nv:,vendor_id=0x10de",
         "-filter_hw_device",
         "nv",
-        "-thread_queue_size",
-        "64",
         "-probesize",
         "32",
         "-analyzeduration",
@@ -130,14 +145,18 @@ fn capture(
         "atrim=start_sample=4096,asetpts=N/SR/TB",
     ]);
     encoder(&mut cmd, pro);
-    let mut child = cmd
-        .args(["-shortest", "original.mp4"])
-        .stdin(Stdio::piped())
-        .stderr(Stdio::piped())
-        .stdout(Stdio::null())
-        .spawn()?;
-    let mut pipe = child.stdin.take().unwrap();
-    let log = child.stderr.take().unwrap();
+    //实时输入不预存 B 帧，避免首批视频帧与音频管道相互等待。
+    cmd.args([
+        "-bf",
+        "0",
+        "-delay",
+        "0",
+        "-rc-lookahead",
+        "0",
+        "-shortest",
+        "original.mp4",
+    ]);
+    let (child, mut pipe, log) = launch::quiet(cmd)?;
     let (tx, rx) = mpsc::sync_channel(1);
     let logs = thread::spawn(move || -> std::io::Result<String> {
         let mut tail = std::collections::VecDeque::new();
@@ -159,31 +178,28 @@ fn capture(
     //先喂给原始音频解复用器探测数据，这部分会在混音前被精确去掉。
     let start = pipe
         .write_all(&[0u8; 4096 * 8])
-        .map_err(|e| e.to_string())
-        .and_then(|_| {
-            rx.recv_timeout(Duration::from_secs(12))
-                .map_err(|_| "未收到首帧，请检查显卡驱动或选中的窗口。".to_owned())
-        });
-    let sound: Result<()> = match start {
-        Ok(base) => {
+        .map_err(Into::into)
+        .and_then(|_| first_frame(&rx, stop));
+    let sound = match start {
+        Ok(Some(base)) => {
             ready();
             mixer.stream(pipe, base, stop)
         }
-        Err(e) => {
+        result => {
             drop(pipe);
-            if child.try_wait()?.is_none() {
-                child.kill()?;
-            }
-            Err(e.into())
+            child.cancel()?;
+            child.wait()?;
+            let log = logs.join().map_err(|_| "无法读取录制日志")??;
+            return match result {
+                Err(e) => Err(format!("录制未能启动：{e}\n{log}").into()),
+                Ok(_) => Ok(false),
+            };
         }
     };
     let status = child.wait()?;
     let log = logs.join().map_err(|_| "无法读取录制日志")??;
     if !status.success() {
-        return Err(format!(
-            "无法完成录制，请确认所选窗口可捕获，且 NVIDIA 驱动支持 NVENC。\n{log}"
-        )
-        .into());
+        return Err(format!("录制进程异常退出（{status}）。\n{log}").into());
     }
     if let Err(err) = sound {
         if !err
@@ -193,7 +209,7 @@ fn capture(
             return Err(err);
         }
     }
-    Ok(())
+    Ok(true)
 }
 
 //在预览会话目录中导出，失败时保留可读错误。
@@ -258,6 +274,7 @@ pub fn export(args: &[String]) -> Result<()> {
                 &audio,
             ]);
             encoder(&mut cmd, fps == 60);
+            cmd.args(["-bf", "2"]);
             convert(cmd, &format!("clip{id}.mp4"))
         }
         "gif" => {

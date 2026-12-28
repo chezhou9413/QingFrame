@@ -1,6 +1,8 @@
 #![windows_subsystem = "windows"]
 mod audio;
+mod bar;
 mod config;
+mod launch;
 mod media;
 mod shell;
 mod studio;

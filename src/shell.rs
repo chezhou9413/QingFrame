@@ -1,4 +1,5 @@
 use crate::{
+    bar,
     config::Config,
     studio::{self, Reply},
     tray, Result,
@@ -106,10 +107,11 @@ unsafe fn messages<'scope>(
                     id = tray::menu(h, cfg, job != 0, recording);
                 }
                 if job != 0 {
-                    if recording && (id == 6 || id == job) {
-                        stop.store(true, Ordering::Release);
+                    if recording && (id == 6 || id == job) && !stop.swap(true, Ordering::AcqRel) {
                         KillTimer(h, 1);
-                        tray::caption(h, "收尾中");
+                        began = None;
+                        ShowWindow(h, SW_HIDE);
+                        tray::icon(h, NIM_MODIFY, "清帧 · 正在结束录制")?;
                     }
                     continue;
                 }
@@ -138,23 +140,23 @@ unsafe fn messages<'scope>(
                     }
                 });
             }
-            tray::READY => {
-                if !stop.load(Ordering::Acquire) {
+            tray::STARTING if !stop.load(Ordering::Acquire) => {
+                if let Err(e) = bar::show(h, msg.wParam as _) {
+                    tray::icon(h, NIM_MODIFY, &format!("清帧 · {e}，请用原快捷键停止"))?;
+                }
+            }
+            tray::READY if !stop.load(Ordering::Acquire) => {
+                if IsWindowVisible(h) != 0 {
                     began = Some(Instant::now());
                     tray::icon(h, NIM_MODIFY, "清帧 · 录制中")?;
-                    tray::caption(h, "00:00");
-                    match tray::show(h, msg.wParam as _) {
-                        Ok(()) => {
-                            SetTimer(h, 1, 1000, None);
-                        }
-                        Err(e) => tray::alert(&e.to_string()),
-                    }
+                    bar::caption(h, "00:00");
+                    SetTimer(h, 1, 1000, None);
                 }
             }
             WM_TIMER => {
                 if let Some(t) = began {
                     let sec = t.elapsed().as_secs();
-                    tray::caption(h, &format!("{:02}:{:02}", sec / 60, sec % 60));
+                    bar::caption(h, &format!("{:02}:{:02}", sec / 60, sec % 60));
                 }
             }
             tray::RESULT => {

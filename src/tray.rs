@@ -1,4 +1,4 @@
-use crate::{config::Config, Result};
+use crate::{bar, config::Config, Result};
 use std::ptr::{null, null_mut};
 use windows_sys::{
     core::w,
@@ -6,7 +6,7 @@ use windows_sys::{
         Foundation::*,
         Graphics::Gdi::*,
         System::LibraryLoader::GetModuleHandleW,
-        UI::{HiDpi::*, Shell::*, WindowsAndMessaging::*},
+        UI::{Shell::*, WindowsAndMessaging::*},
     },
 };
 
@@ -14,6 +14,7 @@ pub const ACTION: u32 = WM_APP + 1;
 pub const NOTICE: u32 = WM_APP + 2;
 pub const RESULT: u32 = WM_APP + 3;
 pub const READY: u32 = WM_APP + 4;
+pub const STARTING: u32 = WM_APP + 5;
 pub const CLASS: *const u16 = w!("QingFrameTray.1");
 
 //生成 Windows 字符串。
@@ -47,18 +48,8 @@ unsafe extern "system" fn window(h: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRE
         WM_CLOSE => {
             PostMessageW(h, ACTION, 5, 0);
         }
-        WM_PAINT => paint(h),
-        WM_LBUTTONUP => {
-            PostMessageW(h, ACTION, 6, 0);
-        }
-        WM_NCHITTEST => {
-            let mut r = RECT::default();
-            GetWindowRect(h, &mut r);
-            if (l as i16 as i32) < r.right - (r.bottom - r.top) * 2 {
-                return HTCAPTION as isize;
-            }
-            return HTCLIENT as isize;
-        }
+        WM_PAINT => bar::paint(h),
+        WM_LBUTTONDOWN | WM_LBUTTONUP | WM_MOUSEMOVE | WM_CAPTURECHANGED => bar::pointer(h, msg, l),
         _ => return DefWindowProcW(h, msg, w, l),
     }
     0
@@ -170,102 +161,4 @@ pub unsafe fn monitor() -> HMONITOR {
     let mut pt = POINT::default();
     GetCursorPos(&mut pt);
     MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST)
-}
-
-//按当前 DPI 设置圆角状态条；无法排除时仅在托盘显示状态。
-pub unsafe fn show(h: HWND, mon: HMONITOR) -> Result<()> {
-    let mut mi = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as _,
-        ..Default::default()
-    };
-    if GetMonitorInfoW(mon, &mut mi) == 0 {
-        return Err("所选显示器已断开".into());
-    }
-    let a = mi.rcWork;
-    let unit = GetDpiForSystem() as i32;
-    let (width, height) = (unit * 172 / 96, unit * 38 / 96);
-    if SetWindowDisplayAffinity(h, WDA_EXCLUDEFROMCAPTURE) == 0 {
-        return Err("无法从录屏排除状态条，请用快捷键停止录制。".into());
-    }
-    SetWindowRgn(
-        h,
-        CreateRoundRectRgn(0, 0, width + 1, height + 1, height * 2 / 3, height * 2 / 3),
-        0,
-    );
-    SetWindowPos(
-        h,
-        HWND_TOPMOST,
-        a.right - width - 22,
-        a.top + 20,
-        width,
-        height,
-        SWP_NOACTIVATE | SWP_SHOWWINDOW,
-    );
-    Ok(())
-}
-
-//用秒级计时更新录制条，待机时没有定时器。
-pub unsafe fn caption(h: HWND, text: &str) {
-    SetWindowTextW(h, wide(text).as_ptr());
-    InvalidateRect(h, null(), 0);
-}
-
-//绘制轻量计时条，左侧可拖动，右侧停止。
-unsafe fn paint(h: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let dc = BeginPaint(h, &mut ps);
-    let mut r = RECT::default();
-    GetClientRect(h, &mut r);
-    let s = r.bottom;
-    let back = CreateSolidBrush(0x342b23);
-    FillRect(dc, &r, back);
-    DeleteObject(back);
-    let dot = CreateSolidBrush(0x6262ff);
-    let old = SelectObject(dc, dot);
-    let line = SelectObject(dc, GetStockObject(NULL_PEN));
-    Ellipse(dc, s / 3, s * 3 / 8, s * 7 / 12, s * 5 / 8);
-    SelectObject(dc, line);
-    SelectObject(dc, old);
-    DeleteObject(dot);
-    let font = CreateFontW(
-        -s * 36 / 100,
-        0,
-        0,
-        0,
-        FW_SEMIBOLD as i32,
-        0,
-        0,
-        0,
-        DEFAULT_CHARSET as _,
-        0,
-        0,
-        CLEARTYPE_QUALITY as _,
-        0,
-        w!("Microsoft YaHei UI"),
-    );
-    let prev = SelectObject(dc, font);
-    SetBkMode(dc, TRANSPARENT as i32);
-    SetTextColor(dc, 0xffffff);
-    let mut title = [0u16; 40];
-    GetWindowTextW(h, title.as_mut_ptr(), 40);
-    r.left = s * 3 / 4;
-    DrawTextW(
-        dc,
-        title.as_ptr(),
-        -1,
-        &mut r,
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-    );
-    r.left = r.right - s * 2;
-    SetTextColor(dc, 0xcedfde);
-    DrawTextW(
-        dc,
-        w!("■  停止"),
-        -1,
-        &mut r,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-    SelectObject(dc, prev);
-    DeleteObject(font);
-    EndPaint(h, &ps);
 }

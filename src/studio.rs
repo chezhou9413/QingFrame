@@ -1,11 +1,13 @@
 use crate::{
     component,
     config::Config,
+    launch,
     media::{self, Target},
     tray, Result,
 };
 use std::{
     env, fs,
+    io::Read,
     path::PathBuf,
     process::Command,
     sync::atomic::{AtomicBool, Ordering},
@@ -33,14 +35,11 @@ impl Session {
 
     //让预览进程持有文件，关闭后再清理。
     pub fn preview(self) -> Result<()> {
-        let status = component("FrameUI.exe")?
-            .arg("preview")
+        let mut cmd = component("FrameUI.exe")?;
+        cmd.arg("preview")
             .arg(self.fps.to_string())
-            .current_dir(&self.dir)
-            .status()?;
-        if !status.success() {
-            return Err(format!("预览进程异常结束：{status}").into());
-        }
+            .current_dir(&self.dir);
+        dialog(cmd)?;
         Ok(())
     }
 }
@@ -62,20 +61,16 @@ pub enum Reply {
 }
 
 //只接收界面返回的数字参数，不将文字拼接为命令。
-fn dialog(mut cmd: Command) -> Result<String> {
-    let output = cmd.output()?;
-    if !output.status.success() {
-        return Err(format!(
-            "界面异常结束：{}\n{}",
-            output.status,
-            String::from_utf8_lossy(&output.stderr)
-        )
-        .into());
+fn dialog(cmd: Command) -> Result<String> {
+    let (child, input, mut output) = launch::quiet(cmd)?;
+    drop(input);
+    let mut reply = String::new();
+    output.read_to_string(&mut reply)?;
+    let status = child.wait()?;
+    if !status.success() {
+        return Err(format!("界面异常结束：{status}\n{reply}").into());
     }
-    Ok(String::from_utf8(output.stdout)?
-        .trim_start_matches('\u{feff}')
-        .trim()
-        .to_owned())
+    Ok(reply.trim_start_matches('\u{feff}').trim().to_owned())
 }
 
 //用单独的短生命周期进程承载编辑界面。
@@ -124,8 +119,15 @@ pub fn perform(
         return Ok(Reply::Closed);
     }
     let session = Session::new(opts[0])?;
-    media::record(target, opts, &session.dir, stop, || unsafe {
-        PostMessageW(window as _, tray::READY, mon, 0);
+    unsafe {
+        PostMessageW(window as _, tray::STARTING, mon, 0);
+    }
+    let captured = media::record(target, opts, &session.dir, stop, || unsafe {
+        PostMessageW(window as _, tray::READY, 0, 0);
     })?;
-    Ok(Reply::Video(session))
+    Ok(if captured {
+        Reply::Video(session)
+    } else {
+        Reply::Closed
+    })
 }
