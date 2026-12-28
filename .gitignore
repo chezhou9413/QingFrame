@@ -1,0 +1,12 @@
+/target/
+/.vs/
+/.idea/
+*.user
+*.pdb
+*.mp4
+*.gif
+*.zip
+*.7z
+*.log
+Thumbs.db
+Desktop.ini
