@@ -13,15 +13,20 @@ namespace QingFrame
     {
         readonly int fps;
         readonly string original=Path.GetFullPath("original.mp4");
-        readonly VideoView screen=new VideoView{Height=205};
+        readonly VideoView screen=new VideoView();
         readonly Timeline line=new Timeline();
-        readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(75)};
+        readonly DispatcherTimer timer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
         readonly TextBlock state=Ui.Label("打开中…",12,Ui.Sub);
         readonly TextBlock time=Ui.Label("",12,Ui.Sub);
         readonly TextBlock hint=Ui.Label("临时视频",11.5,Ui.Sub);
-        readonly StackPanel playerTools=new StackPanel();
+        readonly Grid playerTools=new Grid();
         readonly StackPanel actions=new StackPanel();
-        readonly Button play,crop,speed,zoom,reset,makeGif,save,copy;
+        readonly Button play,crop,speed,zoom,reset,makeGif,save,copy,mute;
+        readonly Slider volume=new Slider{
+            Minimum=0,Maximum=100,Value=100,Width=84,SmallChange=5,LargeChange=10,
+            VerticalAlignment=VerticalAlignment.Center,IsMoveToPointEnabled=true,
+            Cursor=Cursors.Hand,ToolTip="预览音量",Focusable=false
+        };
         readonly Grid playback;
         readonly Grid bottom;
         readonly int[] rates={50,75,100,125,150,200,300,400};
@@ -30,17 +35,31 @@ namespace QingFrame
         GifLoop gif;
         MediaPlayer Player=>screen.Player;
 
-        //首屏将常用操作压缩为两行，时间轴两端可截取片段。
-        public Preview(int frames) : base("录屏预览",388)
+        //标题和工具栏按内容排版，中间空间全部交给按原比例缩放的视频。
+        public Preview(int frames) : base("录屏预览")
         {
             fps=frames;
-            Topmost=true;
-            Header("录屏预览","video",state);
-            Body.Children.Add(screen);
-            Body.Children.Add(playerTools);
+            Header("录屏预览","video",state,true);
+            var layout=new DockPanel();
+            Panel.Child=layout;
+            DockPanel.SetDock(Body,Dock.Top);
+            layout.Children.Add(Body);
+            var footer=new Grid();
+            DockPanel.SetDock(footer,Dock.Bottom);
+            layout.Children.Add(footer);
+            layout.Children.Add(screen);
+            footer.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            footer.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            footer.Children.Add(playerTools);
+            playerTools.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+            playerTools.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
             playerTools.Children.Add(line);
             play=Ui.Button("",Toggle,"play",false,"空格 播放 / 暂停");
-            play.Background=Brushes.Transparent;
+            play.Background=Ui.Mint;
+            time.Margin=new Thickness(9,0,10,0);
+            mute=Ui.Button("",Mute,"sound",false,"静音  M");
+            mute.Background=Brushes.Transparent;
+            volume.ValueChanged+=(s,e)=>SetVolume();
             crop=Ui.Button("",Crop,"crop",false,"拖动边角裁剪画面");
             speed=Ui.Button("1×",Speeds,null,false,"播放和导出倍速");
             speed.Width=60;
@@ -48,10 +67,11 @@ namespace QingFrame
             reset=Ui.Button("",Reset,"reset",false,"恢复原始画幅、片段与倍速");
             var edits=Ui.Row(zoom,crop,speed,reset);
             foreach(Button b in edits.Children)b.Margin=new Thickness(4,0,0,0);
-            playback=Ui.Ends(Ui.Row(play,time),edits,37);
+            playback=Ui.Ends(Ui.Row(play,time,mute,volume),edits,37);
+            Grid.SetRow(playback,1);
             playerTools.Children.Add(playback);
-            Body.Children.Add(actions);
-            actions.Margin=new Thickness(0,7,0,0);
+            footer.Children.Add(actions);
+            actions.VerticalAlignment=VerticalAlignment.Bottom;
             makeGif=Ui.Button("GIF",()=>GifAction(),null,false,"按当前选区和倍速生成动图");
             save=Ui.Button("保存",()=>Deliver(true),"save");
             copy=Ui.Button("复制视频",()=>Deliver(false),"copy",true,"Ctrl+C");
@@ -59,13 +79,20 @@ namespace QingFrame
             hint.Margin=new Thickness(4,0,5,0);
             bottom=Ui.Ends(hint,Ui.Row(makeGif,save,copy),37);
             actions.Children.Add(bottom);
+            footer.SizeChanged+=(s,e)=>{
+                if(!e.WidthChanged)return;
+                bool wide=e.NewSize.Width>=860;
+                actions.Width=wide?350:double.NaN;
+                actions.HorizontalAlignment=wide?HorizontalAlignment.Right:HorizontalAlignment.Stretch;
+                playback.Margin=new Thickness(0,0,wide?364:0,0);
+                Grid.SetRow(actions,wide?0:1);
+            };
             playerTools.IsEnabled=actions.IsEnabled=screen.IsEnabled=false;
             screen.Toggle=Toggle;
             line.Change=(pos,modified)=>{
                 Pause();
                 Player.Position=TimeSpan.FromMilliseconds(pos);
-                if(modified)Changed();
-                ShowTime();
+                if(modified)Changed();else ShowTime();
             };
             Player.MediaOpened+=Opened;
             Player.MediaFailed+=(s,e)=>{
@@ -78,25 +105,42 @@ namespace QingFrame
             Player.MediaEnded+=(s,e)=>Rewind();
             timer.Tick+=(s,e)=>Tick();
             PreviewKeyDown+=KeyPressed;
-            Loaded+=(s,e)=>{Native.Dock(this);Player.Open(new Uri(original));};
+            Loaded+=(s,e)=>{Native.PlacePreview(this,false,true);Player.Open(new Uri(original));};
             Closing+=(s,e)=>{if(busy)e.Cancel=true;};
             Closed+=(s,e)=>{timer.Stop();gif?.Dispose();Player.Close();};
         }
 
-        //按视频比例安排播放器高度，限制在紧凑窗口内。
+        //媒体就绪后以原速、有声播放，不改变 Windows 的设备或音量。
         void Opened(object sender,EventArgs e)
         {
             if(!Player.NaturalDuration.HasTimeSpan||Player.NaturalVideoWidth==0)
                 throw new InvalidDataException("录屏没有可用视频帧。");
             int w=Player.NaturalVideoWidth,h=Player.NaturalVideoHeight;
             screen.Init(w,h);
-            screen.Height=Math.Max(126,Math.Min(246,366d*h/w));
             line.Init((int)Math.Round(Player.NaturalDuration.TimeSpan.TotalMilliseconds));
             playerTools.IsEnabled=actions.IsEnabled=screen.IsEnabled=true;
+            mute.IsEnabled=volume.IsEnabled=Player.HasAudio;
+            SetVolume();
             Changed();
-            UpdateLayout();
-            Native.Dock(this);
             Toggle();
+        }
+
+        //静音只影响预览，恢复时沿用原音量。
+        void Mute()
+        {
+            if(volume.Value==0)volume.Value=100;
+            else SetVolume(!Player.IsMuted);
+        }
+
+        //调整本次预览的播放器音量，导出仍使用原音轨。
+        void SetVolume(bool muted=false)
+        {
+            bool silent=muted||volume.Value==0||!Player.HasAudio;
+            Player.Volume=volume.Value/100;
+            Player.IsMuted=silent;
+            mute.Content=Ui.Icon(silent?"muted":"sound",silent?Ui.Sub:Ui.Accent);
+            mute.ToolTip=!Player.HasAudio?"没有音轨":silent?"恢复声音  M":"静音  M";
+            volume.ToolTip=$"预览音量  {volume.Value:0}%";
         }
 
         //时长较长时才显示小时。
@@ -116,7 +160,8 @@ namespace QingFrame
         //播放器暂停时停止轮询。
         void Pause()
         {
-            if(playing)Player.Pause();
+            if(!playing)return;
+            Player.Pause();
             timer.Stop();
             playing=false;
             play.Content=Ui.Icon("play");
@@ -129,7 +174,6 @@ namespace QingFrame
             if(playing){Pause();return;}
             if(line.Position<line.First||line.Position>=line.Last-15)
                 Player.Position=TimeSpan.FromMilliseconds(line.First);
-            Player.SpeedRatio=percent/100d;
             Player.Play();
             timer.Start();
             playing=true;
@@ -145,12 +189,15 @@ namespace QingFrame
             ShowTime();
         }
 
-        //更新进度与选区终点。
+        //视频由媒体时钟驱动，定时器只刷新时间轴和处理截取终点。
         void Tick()
         {
-            line.Position=(int)Player.Position.TotalMilliseconds;
+            int ms=(int)Player.Position.TotalMilliseconds;
+            if(line.Position==ms)return;
+            bool refresh=ms/100!=line.Position/100;
+            line.Position=ms;
             if(line.Position>=line.Last){Rewind();return;}
-            ShowTime();
+            if(refresh)ShowTime();else line.InvalidateVisual();
         }
 
         //可视化裁剪框只对导出结果生效。
@@ -165,7 +212,7 @@ namespace QingFrame
             Changed();
         }
 
-        //在实际像素与小窗适应模式间切换。
+        //在实际像素与适应窗口之间切换。
         void Zoom()
         {
             screen.Zoom();
@@ -216,6 +263,8 @@ namespace QingFrame
             if(compact){if(e.Key==Key.Enter)Collapse(false);return;}
             if(line.Total==0)return;
             if(e.Key==Key.Space){Toggle();e.Handled=true;}
+            if(e.Key==Key.M&&Keyboard.Modifiers==ModifierKeys.None&&gif==null&&mute.IsEnabled)
+            {Mute();e.Handled=true;return;}
             if(Keyboard.Modifiers!=ModifierKeys.Control)return;
             if(e.Key==Key.C)Deliver(false);
             if(e.Key==Key.S)Deliver(true);

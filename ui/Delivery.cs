@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace QingFrame
 {
@@ -19,8 +18,6 @@ namespace QingFrame
         readonly Dictionary<string,string> files=new Dictionary<string,string>();
         string gifPath;
         int serial;
-        double openHeight;
-        bool moving;
 
         bool IsOriginal=>line.Total==0 || percent==100 && line.First==0 && line.Last==line.Total &&
             screen.Crop.Width==Player.NaturalVideoWidth && screen.Crop.Height==Player.NaturalVideoHeight;
@@ -104,7 +101,7 @@ namespace QingFrame
         //文件副本只有在用户确认路径后才会落到永久目录。
         async void Deliver(bool persist)
         {
-            if(busy||moving)return;
+            if(busy||compact)return;
             if(screen.Editing)Crop();
             Pause();
             string destination=null;
@@ -169,38 +166,15 @@ namespace QingFrame
             return Ui.Box(row,9,14);
         }
 
-        //以窗口右下角为锚点展开或收起，动效完成后停止刷新。
+        //先设置实际窗口尺寸，淡入内容时不再逐帧改变窗口边界。
         void Collapse(bool small)
         {
-            if(moving)return;
-            moving=true;
+            if(compact==small)return;
             compact=small;
-            if(small){openHeight=ActualHeight;gif?.Stop();}
-            else gif?.Start();
-            double w=ActualWidth,h=ActualHeight;
-            double nw=small?286:388,nh=small?60:openHeight;
-            double x=Left,y=Top;
-            var desktop=SystemParameters.WorkArea;
-            double left=x+w-nw,top=y+h-nh;
-            if(desktop.Contains(new Point(x,y))){left=Math.Max(desktop.Left,left);top=Math.Max(desktop.Top,top);}
-            SizeToContent=SizeToContent.Manual;
-            Width=nw;Height=nh;
-            Left=left;Top=top;
+            if(small)gif?.Stop();
             Content=small?Mini():Panel;
-            Action finish=()=>{
-                if(!small)SizeToContent=SizeToContent.Height;
-                moving=false;
-            };
-            if(!SystemParameters.ClientAreaAnimation){finish();return;}
-            var span=TimeSpan.FromMilliseconds(185);
-            Func<double,DoubleAnimation> animate=from=>new DoubleAnimation{From=from,Duration=span,
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
-            var height=animate(h);
-            height.Completed+=(s,e)=>finish();
-            BeginAnimation(LeftProperty,animate(x));
-            BeginAnimation(TopProperty,animate(y));
-            BeginAnimation(WidthProperty,animate(w));
-            BeginAnimation(HeightProperty,height);
+            Native.PlacePreview(this,small);
+            if(!small)gif?.Start();
             Ui.Fade((UIElement)Content);
         }
     }

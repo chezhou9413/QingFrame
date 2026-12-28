@@ -6,10 +6,11 @@ using System.Windows.Media.Imaging;
 
 namespace QingFrame
 {
-    //在紧凑视口内显示视频原片，可切换裁剪与逐像素平移。
+    //将原片交给媒体播放器连续解码，只有裁剪、缩放和移动才改变视频布局。
     sealed class VideoView : FrameworkElement
     {
-        public readonly MediaPlayer Player=new MediaPlayer{ScrubbingEnabled=true};
+        static readonly Brush Backdrop=Ui.ColorOf("#12201F");
+        public readonly MediaPlayer Player=new MediaPlayer{ScrubbingEnabled=true,Volume=1,IsMuted=false};
         public Action Toggle;
         public Rect Crop=>box.Rect;
         public bool Editing,NativeSize;
@@ -55,12 +56,12 @@ namespace QingFrame
             InvalidateVisual();
         }
 
-        //缩略图适应预览窗，原始大小时每个采集像素对应一个屏幕像素。
+        //适应窗口时保持比例，原始大小时每个采集像素对应一个屏幕像素。
         protected override void OnRender(DrawingContext dc)
         {
             var frame=new Rect(RenderSize);
             dc.PushClip(new RectangleGeometry(frame,9,9));
-            dc.DrawRectangle(Ui.ColorOf("#12201F"),null,frame);
+            dc.DrawRectangle(Backdrop,null,frame);
             if(Animation!=null)
             {
                 double z=Math.Min(ActualWidth/Animation.PixelWidth,ActualHeight/Animation.PixelHeight);

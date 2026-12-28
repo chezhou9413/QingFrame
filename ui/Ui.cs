@@ -47,6 +47,7 @@ namespace QingFrame
             switch (code)
             {
                 case "close": path="M5,5 L15,15 M5,15 L15,5"; break;
+                case "minimize": path="M4,10 H16"; break;
                 case "video": path="M2,5 H12 V15 H2 Z M12,9 L18,5 V15 L12,11"; break;
                 case "play": path="M5,3 L16,10 5,17 Z"; break;
                 case "pause": path="M6,4 V16 M14,4 V16"; break;
@@ -65,6 +66,7 @@ namespace QingFrame
                 case "redo": path="M13,4 L18,9 13,14 M18,9 H9 Q3,9 3,16"; break;
                 case "mic": path="M7,5 A3,3 0 0 1 13,5 V9 A3,3 0 0 1 7,9 Z M4,9 A6,6 0 0 0 16,9 M10,15 V18"; break;
                 case "sound": path="M2,7 H5 L10,3 V17 L5,13 H2 Z M13,7 Q16,10 13,13 M16,4 Q21,10 16,16"; break;
+                case "muted": path="M2,7 H5 L10,3 V17 L5,13 H2 Z M13,8 L18,13 M13,13 L18,8"; break;
                 case "gear": path="M3,10 A7,7 0 1 0 17,10 A7,7 0 1 0 3,10 M7,10 A3,3 0 1 0 13,10 A3,3 0 1 0 7,10"; break;
                 case "reset": path="M3,8 A7,7 0 1 1 4,14 M3,3 V8 H8"; break;
                 default: throw new ArgumentException(code);

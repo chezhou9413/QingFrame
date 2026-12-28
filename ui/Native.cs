@@ -48,6 +48,8 @@ namespace QingFrame
         static extern bool GetCursorPos(out Gdi.Point cursor);
         [DllImport("user32.dll")]
         static extern IntPtr MonitorFromPoint(Gdi.Point cursor, uint flags);
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
         [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
         static extern int GetFrame(IntPtr handle, int type, out Area rect, int bytes);
         [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")]
@@ -71,16 +73,23 @@ namespace QingFrame
             return work ? data.Work : data.Bounds;
         }
 
-        //预览初次出现时靠近当前显示器的右下角。
-        public static void Dock(Window window)
+        //首次跟随指针所在屏幕，收起和展开时跟随用户移动后的窗口。
+        public static void PlacePreview(Window window, bool compact, bool opening=false)
         {
-            GetCursorPos(out var cursor);
-            var area = Monitor(MonitorFromPoint(cursor, 2), true);
+            var handle = new WindowInteropHelper(window).Handle;
+            var display = opening && GetCursorPos(out var cursor)
+                ? MonitorFromPoint(cursor, 2) : MonitorFromWindow(handle, 2);
+            var area = Monitor(display, true);
             var scale = VisualTreeHelper.GetDpi(window);
-            int x = area.Right - (int)((window.ActualWidth + 20) * scale.DpiScaleX);
-            int y = area.Bottom - (int)((window.ActualHeight + 22) * scale.DpiScaleY);
-            if (!SetWindowPos(new WindowInteropHelper(window).Handle, IntPtr.Zero, Math.Max(x, area.Left),
-                Math.Max(y, area.Top), 0, 0, 5)) throw new Win32Exception();
+            int width = (int)Math.Round(compact ? 286*scale.DpiScaleX : Math.Max(560*scale.DpiScaleX,area.Width*.6));
+            int height = (int)Math.Round(compact ? 60*scale.DpiScaleY : Math.Max(340*scale.DpiScaleY,area.Height*.6));
+            width = Math.Min(width,area.Width);
+            height = Math.Min(height,area.Height);
+            int x = compact ? area.Right-width-(int)(18*scale.DpiScaleX) : area.Left+(area.Width-width)/2;
+            int y = compact ? area.Bottom-height-(int)(18*scale.DpiScaleY) : area.Top+(area.Height-height)/2;
+            const uint keepFocusAndOrder = 0x0010 | 0x0004;
+            if (!SetWindowPos(handle,IntPtr.Zero,Math.Max(x,area.Left),Math.Max(y,area.Top),
+                width,height,keepFocusAndOrder)) throw new Win32Exception();
         }
 
         //全屏遮罩对齐原始像素，不依赖主显示器的缩放值。

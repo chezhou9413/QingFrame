@@ -8,6 +8,8 @@ namespace QingFrame
     //中间点击定位，两端的短把手负责选择导出片段。
     sealed class Timeline : FrameworkElement
     {
+        static readonly Brush Selected=Ui.ColorOf("#92CEB9");
+        readonly Pen grip=new Pen(Brushes.White,1),head=new Pen(Ui.Accent,2);
         public int Total,First,Last,Position;
         public Action<int,bool> Change;
         int handle;
@@ -39,14 +41,14 @@ namespace QingFrame
             if(Total==0)return;
             double a=X(First),b=X(Last),c=X(Math.Max(First,Math.Min(Last,Position)));
             dc.DrawRoundedRectangle(Ui.Line,null,new Rect(8,11,Math.Max(0,ActualWidth-16),5),2,2);
-            dc.DrawRoundedRectangle(Ui.ColorOf("#92CEB9"),null,new Rect(a,11,b-a,5),2,2);
+            dc.DrawRoundedRectangle(Selected,null,new Rect(a,11,b-a,5),2,2);
             dc.DrawRoundedRectangle(Ui.Accent,null,new Rect(a,11,c-a,5),2,2);
             foreach(double x in new[]{a-4,b+4})
             {
                 dc.DrawRoundedRectangle(Ui.Accent,null,new Rect(x-4,4,8,19),3,3);
-                dc.DrawLine(new Pen(Brushes.White,1),new Point(x,10),new Point(x,17));
+                dc.DrawLine(grip,new Point(x,10),new Point(x,17));
             }
-            dc.DrawEllipse(Brushes.White,new Pen(Ui.Accent,2),new Point(c,13.5),4,4);
+            dc.DrawEllipse(Brushes.White,head,new Point(c,13.5),4,4);
         }
 
         //按下时确定拖动目标。
