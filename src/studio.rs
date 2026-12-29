@@ -60,17 +60,18 @@ pub enum Reply {
     Video(Session),
 }
 
-//只接收界面返回的数字参数，不将文字拼接为命令。
-fn dialog(cmd: Command) -> Result<String> {
+//读完界面进程的输出再等待退出，异常退出时保留诊断信息。
+fn dialog(cmd: Command) -> Result<Vec<u8>> {
     let (child, input, mut output) = launch::quiet(cmd)?;
     drop(input);
-    let mut reply = String::new();
-    output.read_to_string(&mut reply)?;
+    let mut output_bytes = Vec::new();
+    output.read_to_end(&mut output_bytes)?;
     let status = child.wait()?;
     if !status.success() {
-        return Err(format!("界面异常结束：{status}\n{reply}").into());
+        let detail = String::from_utf8_lossy(&output_bytes);
+        return Err(format!("界面异常结束：{status}\n{detail}").into());
     }
-    Ok(reply.trim_start_matches('\u{feff}').trim().to_owned())
+    Ok(output_bytes)
 }
 
 //用单独的短生命周期进程承载编辑界面。
@@ -94,17 +95,26 @@ pub fn perform(
         cmd.arg(mode)
             .arg(mon.to_string())
             .args(cfg.options().split_whitespace());
-        let reply = dialog(cmd)?;
+        let output = dialog(cmd)?;
+        //截图在界面进程内完成复制或保存，识别模型的日志不包含录屏参数。
+        if id == 3 {
+            return Ok(Reply::Closed);
+        }
+        let reply = std::str::from_utf8(&output)
+            .map_err(|_| "无法读取选区或设置参数")?
+            .trim_start_matches('\u{feff}')
+            .trim();
         if reply.is_empty() {
             return Ok(Reply::Closed);
         }
         if id == 4 {
-            return Ok(Reply::Options(Config::parse(&reply)?));
+            return Ok(Reply::Options(Config::parse(reply)?));
         }
         let n = reply
             .split_whitespace()
             .map(|s| s.parse::<usize>())
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<std::result::Result<Vec<_>, _>>()
+            .map_err(|_| "选区返回值无效")?;
         let [hwnd, l, t, r, b, pro, system, mic] = n[..] else {
             return Err("选区返回值无效".into());
         };
