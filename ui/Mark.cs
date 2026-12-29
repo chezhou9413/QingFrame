@@ -14,11 +14,13 @@ namespace QingFrame
         public Point A,B;
         public double Size;
         public Brush Color;
+        public TranslationLayer Translation;
         public readonly List<Point> Points=new List<Point>();
 
         //使用矢量路径绘制图形，文字按实际像素输出。
-        public void Draw(DrawingContext dc,BitmapSource pixelated,Size full)
+        public void Draw(DrawingContext dc,BitmapSource pixelated,Size full,bool exporting=false)
         {
+            if(Translation!=null){Translation.Draw(dc,exporting);return;}
             var pen=new Pen(Color,Size){StartLineCap=PenLineCap.Round,EndLineCap=PenLineCap.Round,LineJoin=PenLineJoin.Round};
             var box=new Rect(A,B);
             switch(Kind)

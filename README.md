@@ -1,6 +1,6 @@
 # 清帧 · QingFrame
 
-Windows 11 x64 的快捷录屏与区域截图工具。选区录屏保留原始像素，录完可以裁剪、调速、复制 MP4，或生成循环 GIF。截图支持直接标注后粘贴。
+Windows 11 x64 的快捷录屏与区域截图工具。选区录屏保留原始像素，录完可以裁剪、调速、复制 MP4，或生成循环 GIF。截图支持标注、本机文字识别和译文覆盖。
 
 ## 开始使用
 
@@ -36,6 +36,14 @@ Windows 11 x64 的快捷录屏与区域截图工具。选区录屏保留原始�
 - `Ctrl + Z` 撤销，`Ctrl + Y` 重做。
 - `Ctrl + C` 复制图片，`Ctrl + S` 另存 PNG。未启用绘图工具时也可双击选区复制。
 
+### 文字识别与翻译
+
+- **提取文字**。框选后点「提取文字」或按 `Ctrl + Shift + C`，即可把识别出的原文按行复制到剪贴板。识别由本机 Windows 完成，无需 API 密钥。可以在「设置 → 截图识别与翻译 → 配置」选择已安装的识别语言。若列表里缺少所需语言，请在 Windows 的语言选项中安装对应的文字识别包。
+- **配置接口**。在配置页填写密钥，默认使用 [DeepSeek 官方接口](https://api-docs.deepseek.com/zh-cn/) 和 `deepseek-flash`，目标语言为简体中文。也可填写兼容 Chat Completions 的基础地址或完整地址和模型名。远程服务使用 HTTPS，本机回环地址可使用 HTTP。
+- **翻译选区**。点「翻译」或按 `Ctrl + T`。等待时会高亮识别出的文字，完成后译文按行淡入。再按 `Ctrl + T` 切换原文和译文，无需重复请求。`Ctrl + Z` 和 `Ctrl + Y` 可整组撤销和恢复翻译。复制或保存图片时使用当前选择的版本，动效不会进入图片。
+- **发送范围**。翻译会把选区中识别出的文字去重后批量发送给所配置的服务，不上传截图文件。默认需主动触发。开启「选区完成后自动翻译」后，每次框选或调整选区完成都可能发送文字并产生费用。按 `Esc` 可取消等待，已发送的请求无法撤回。涉及敏感内容时请关闭自动翻译。
+- **本地存储**。接口配置和密钥由 Windows 当前用户的 DPAPI 保护，保存在 `HKCU\Software\QingFrame`。点「仅本地识别」可删除接口和密钥。原图、识别文字和译文仅在本次截图过程中保留，复制到剪贴板或主动保存的内容除外。
+
 ## 本地数据与自启
 
 截图在内存中编辑，录屏与导出中间文件位于当前用户的 `%TEMP%\QingFrame-*` 会话目录。正常关闭预览时清理该会话，只保留主动保存的副本。系统剪贴板及聊天应用自行管理已经接收的数据。断电或强制结束进程可能留下临时文件。
@@ -44,7 +52,7 @@ Windows 11 x64 的快捷录屏与区域截图工具。选区录屏保留原始�
 
 ## 从源码构建
 
-需要 PowerShell 7、Rust 的 `x86_64-pc-windows-gnullvm` 目标、加入 PATH 的 LLVM-MinGW（含 windres）、Visual Studio 的 Roslyn 编译器、.NET Framework 4.8 Targeting Pack 和 7-Zip。
+需要 PowerShell 7、Rust 的 `x86_64-pc-windows-gnullvm` 目标、加入 PATH 的 LLVM-MinGW（含 windres）、Visual Studio 的 Roslyn 编译器、Windows 11 SDK（含 WinRT 引用程序集）、.NET Framework 4.8 Targeting Pack 和 7-Zip。
 
 ```powershell
 rustup target add x86_64-pc-windows-gnullvm

@@ -61,6 +61,8 @@ namespace QingFrame
                 case "arrow": path="M3,17 L17,3 M7,3 H17 V13"; break;
                 case "pen": path="M3,17 L4,12 14,2 18,6 8,16 Z M11,5 L15,9"; break;
                 case "text": path="M3,7 V4 H17 V7 M10,4 V16 M7,16 H13"; break;
+                case "translate": path="M2,5 H12 M7,2 V5 M10,5 Q9,11 2,14 M4,8 Q6,11 10,12 M10,18 L14,8 L18,18 M12,15 H16"; break;
+                case "scan": path="M2,7 V3 H6 M14,3 H18 V7 M2,13 V17 H6 M14,17 H18 V13 M6,7 H14 M6,10 H14 M6,13 H11"; break;
                 case "blur": path="M2,2 H8 V8 H2 Z M12,2 H18 V8 H12 Z M2,12 H8 V18 H2 Z M12,12 H18 V18 H12 Z"; break;
                 case "undo": path="M7,4 L2,9 7,14 M2,9 H11 Q17,9 17,16"; break;
                 case "redo": path="M13,4 L18,9 13,14 M18,9 H9 Q3,9 3,16"; break;

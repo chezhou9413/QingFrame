@@ -7,7 +7,7 @@ using System.Windows.Media;
 
 namespace QingFrame
 {
-    //托盘设置只保留画质、声音、自启动和三组全局快捷键。
+    //托盘设置集中管理录制、截图与全局快捷键。
     sealed class Settings : PanelWindow
     {
         readonly int[] values;
@@ -42,6 +42,8 @@ namespace QingFrame
             Toggle(1,"录制系统声音","sound");
             Toggle(2,"混入麦克风","mic");
             Toggle(3,"登录 Windows 时自动启动","gear");
+            var translate=Ui.Button("配置",()=>{waiting=-1;UpdateKeys();new TranslationSettings(this).ShowDialog();},"translate");
+            Body.Children.Add(Ui.Ends(Ui.Label("截图识别与翻译"),translate,42));
             Section("全局快捷键");
             for(int i=0;i<3;i++)
             {

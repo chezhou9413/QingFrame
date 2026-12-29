@@ -116,6 +116,11 @@ namespace QingFrame
         //有绘图工具时先处理标注手势。
         void Down(object sender,MouseButtonEventArgs e)
         {
+            if(shot)
+            {
+                CancelReading();
+                previousSelection=locked?box.Rect:Rect.Empty;
+            }
             anchor=Position();
             CommitText();
             if(e.ClickCount>=2&&locked&&tool==null&&box.Rect.Contains(anchor)){Accept();return;}
@@ -180,6 +185,7 @@ namespace QingFrame
             tools.Visibility=Visibility.Visible;
             ArrangeTools();
             Ui.Fade(tools);
+            if(shot&&previousSelection!=box.Rect)SelectionChanged();
         }
 
         //靠近边缘的选区自动调换工具栏位置。
@@ -218,6 +224,7 @@ namespace QingFrame
         //编辑文字时先取消输入。
         void Cancel()
         {
+            if(CancelReading())return;
             if(editor!=null){overlay.Children.Remove(editor);editor=null;return;}
             Close();
         }
@@ -229,10 +236,13 @@ namespace QingFrame
             if(editor!=null){if(e.Key==Key.Enter){CommitText();e.Handled=true;}return;}
             if(!locked)return;
             if(e.Key==Key.Enter){Accept();e.Handled=true;return;}
+            if(shot&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.C)
+            {ReadSelection(true);e.Handled=true;return;}
             if(!shot||Keyboard.Modifiers!=ModifierKeys.Control)return;
             switch(e.Key)
             {
                 case Key.C: Output(false);break;
+                case Key.T: if(!e.IsRepeat)ReadSelection(false);break;
                 case Key.S: Output(true);break;
                 case Key.Z: Undo();break;
                 case Key.Y: Redo();break;

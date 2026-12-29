@@ -24,7 +24,7 @@ namespace QingFrame
         Mark current;
         Point textAt;
         BitmapSource pixelated;
-        Button undo,redo;
+        Button undo,redo,screenshotSave,screenshotCopy;
 
         //组合常用标注按钮和快捷操作。
         void ShotTools()
@@ -45,11 +45,14 @@ namespace QingFrame
             undo.IsEnabled=redo.IsEnabled=false;
             row.Children.Add(undo);
             row.Children.Add(redo);
-            row.Children.Add(Ui.Button("",()=>Output(true),"save",false,"另存 PNG  Ctrl+S"));
+            AddTextActions(row);
+            screenshotSave=Ui.Button("",()=>Output(true),"save",false,"另存 PNG  Ctrl+S");
+            row.Children.Add(screenshotSave);
             row.Children.Add(Ui.Button("",Close,"close",false,"取消  Esc"));
-            var confirm=Ui.Button("复制",Accept,"copy",true,"复制图片  Ctrl+C");
-            confirm.Margin=new Thickness(5,0,0,0);
-            row.Children.Add(confirm);
+            screenshotCopy=Ui.Button("复制",Accept,"copy",true,"复制图片  Ctrl+C");
+            screenshotCopy.Margin=new Thickness(5,0,0,0);
+            row.Children.Add(screenshotCopy);
+            UpdateTextActions();
             tools.Children.Add(Ui.Box(row,6));
             palette=Ui.Box(Ui.Row(),5);
             palette.HorizontalAlignment=HorizontalAlignment.Left;
@@ -87,6 +90,7 @@ namespace QingFrame
         //再次点击当前工具可恢复选区调整。
         void Choose(string code)
         {
+            CancelReading();
             CommitText();
             tool=tool==code?null:code;
             foreach(var pair in buttons)
@@ -131,12 +135,14 @@ namespace QingFrame
         {
             undo.IsEnabled=marks.Count>0;
             redo.IsEnabled=undone.Count>0;
+            UpdateTextActions();
             canvas.InvalidateVisual();
         }
 
         //提交一笔后废弃分叉的历史记录。
         void AddMark(Mark mark)
         {
+            if(mark.Translation==null)recognized=null;
             marks.Add(mark);
             undone.Clear();
             History();
@@ -145,8 +151,10 @@ namespace QingFrame
         //移除最后一笔。
         void Undo()
         {
+            CancelReading();
             CommitText();
             if(marks.Count==0)return;
+            if(marks[marks.Count-1].Translation==null)recognized=null;
             undone.Push(marks[marks.Count-1]);
             marks.RemoveAt(marks.Count-1);
             History();
@@ -155,32 +163,38 @@ namespace QingFrame
         //恢复上次撤销的标注。
         void Redo()
         {
-            if(undone.Count>0)marks.Add(undone.Pop());
+            CancelReading();
+            if(undone.Count==0)return;
+            if(undone.Peek().Translation==null)recognized=null;
+            marks.Add(undone.Pop());
             History();
         }
 
         //只允许标注出现在选区内。
-        void DrawMarks(DrawingContext dc)
+        void DrawMarks(DrawingContext dc,bool exporting=false,bool original=false)
         {
             dc.PushClip(new RectangleGeometry(box.Rect));
-            foreach(var mark in marks)mark.Draw(dc,pixelated,pixels);
+            foreach(var mark in marks)
+                if(!original||mark.Translation==null)mark.Draw(dc,pixelated,pixels,exporting);
+            if(!exporting&&waiting!=null)dc.DrawDrawing(waiting);
             current?.Draw(dc,pixelated,pixels);
             dc.Pop();
         }
 
         //没有标注时直接取原始位图区域。
-        BitmapSource RenderSelection()
+        BitmapSource RenderSelection(bool original=false)
         {
             var r=box.Rect;
             int w=(int)r.Width,h=(int)r.Height;
-            if(marks.Count==0)return new CroppedBitmap(image,new Int32Rect((int)r.X,(int)r.Y,w,h));
+            if(marks.TrueForAll(m=>m.Translation!=null&&(original||!m.Translation.Visible)))
+                return new CroppedBitmap(image,new Int32Rect((int)r.X,(int)r.Y,w,h));
             var visual=new DrawingVisual();
             RenderOptions.SetBitmapScalingMode(visual,BitmapScalingMode.NearestNeighbor);
             using(var dc=visual.RenderOpen())
             {
                 dc.PushTransform(new TranslateTransform(-r.X,-r.Y));
                 dc.DrawImage(image,new Rect(pixels));
-                DrawMarks(dc);
+                DrawMarks(dc,true,original);
                 dc.Pop();
             }
             var bitmap=new RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
@@ -191,6 +205,7 @@ namespace QingFrame
         //只有显式保存才将 PNG 写入用户选定的文件。
         void Output(bool save)
         {
+            if(reading!=null)return;
             CommitText();
             try
             {
