@@ -159,14 +159,14 @@ namespace QingFrame
                     var lines=recognized;
                     if(copy)
                     {
-                        Clipboard.SetText(string.Join(Environment.NewLine,lines.Select(l=>l.Text)));
+                        Clipboard.SetText(ScreenText.CopyText(lines));
                         Close();
                         return;
                     }
                     UpdateTextActions("翻译中");
                     Highlight(lines,selection);
                     var layer=await Task.Run(async ()=>{
-                        var text=lines.Where(l=>l.Text.Any(char.IsLetter)).Select(l=>l.Text).ToArray();
+                        var text=lines.Where(l=>l.CanTranslate).Select(l=>l.Text).ToArray();
                         if(text.Length==0)throw new InvalidOperationException("选区内没有需要翻译的文字。");
                         var result=await TranslationApi.Translate(config,text,cancel).ConfigureAwait(false);
                         cancel.ThrowIfCancellationRequested();

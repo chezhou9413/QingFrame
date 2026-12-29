@@ -2,13 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices.WindowsRuntime;
+using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Windows.Globalization;
 using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 
@@ -17,34 +17,61 @@ namespace QingFrame
     //保留每个文字块的原图坐标与背景色，识别后立即释放像素缓冲区。
     sealed class ScreenText
     {
-        //中文识别包会把相邻汉字当作独立的词，保留英文和中英文之间的空格。
+        //只去掉相邻汉字间的识别空格，保留英文和中英文之间的空格。
         static readonly Regex HanSpace=new Regex(@"(?<=\p{IsCJKUnifiedIdeographs}) +(?=\p{IsCJKUnifiedIdeographs})");
+        static readonly Regex Shortcut=new Regex(@"^(?:(?:Ctrl|Alt|Shift|Win|Cmd|Option)\+)+\S+$",RegexOptions.IgnoreCase);
         public readonly string Text;
         public readonly Rect Bounds;
         public readonly Color Background;
+        public readonly double ExtraWidth;
+        public bool CanTranslate=>Text.Any(char.IsLetter)&&!Shortcut.IsMatch(Text);
 
         //行坐标相对于截图选区，便于预览和导出复用。
-        ScreenText(string text,Rect bounds,Color background)
+        public ScreenText(string text,Rect bounds,Color background,double extraWidth=0)
         {
             Text=HanSpace.Replace(text,""); Bounds=bounds; Background=background;
+            ExtraWidth=extraWidth;
         }
 
-        //列出本机已安装的文字识别语言。
-        public static Language[] Languages()=>OcrEngine.AvailableRecognizerLanguages.ToArray();
+        //简体中文和英语共用双语模型，其余识别语言保留用户选定的系统语言包。
+        public static bool Bilingual(string tag)=>tag==""||tag.StartsWith("zh-Hans")||tag=="zh-CN"||
+            tag=="en"||tag.StartsWith("en-");
 
-        //中文识别包也支持拉丁字母，适合中英文混排的界面。
-        public static Language Preferred(Language[] installed,string tag)
+        //同一行的菜单名与快捷键按列复制。
+        public static string CopyText(List<ScreenText> lines)
         {
-            if(tag.Length>0)return installed.FirstOrDefault(x=>x.LanguageTag==tag);
-            return installed.FirstOrDefault(x=>x.LanguageTag.StartsWith("zh-Hans")||x.LanguageTag=="zh-CN")
-                ??installed.FirstOrDefault();
+            var result=new StringBuilder();
+            Rect row=Rect.Empty;
+            foreach(var line in lines)
+            {
+                if(!row.IsEmpty&&SameRow(row,line.Bounds))result.Append('\t');
+                else
+                {
+                    if(result.Length>0)result.AppendLine();
+                    row=line.Bounds;
+                }
+                result.Append(line.Text);
+            }
+            return result.ToString();
         }
 
-        //选区像素只交给 Windows 本机识别，小字适当放大。
+        //字体大小不同时，按垂直重叠范围判断是否同行。
+        public static bool SameRow(Rect a,Rect b)=>
+            Math.Min(a.Bottom,b.Bottom)-Math.Max(a.Top,b.Top)>=Math.Min(a.Height,b.Height)*.55;
+
+        //两条本地识别路径为复制和翻译提供相同的文字和原图坐标。
         public static async Task<List<ScreenText>> Recognize(BitmapSource source,string language,CancellationToken cancel)
         {
-            var installed=Languages();
-            var choice=Preferred(installed,language);
+            var lines=Bilingual(language)?await PaddleOcr.Read(source,cancel).ConfigureAwait(false):
+                await ReadWindows(source,language,cancel).ConfigureAwait(false);
+            if(lines.Count==0)throw new InvalidOperationException("未识别到文字，请放大选区中的文字或切换识别语言。");
+            return lines;
+        }
+
+        //按指定的系统语言包处理其他语种。
+        static async Task<List<ScreenText>> ReadWindows(BitmapSource source,string language,CancellationToken cancel)
+        {
+            var choice=OcrEngine.AvailableRecognizerLanguages.FirstOrDefault(x=>x.LanguageTag==language);
             if(choice==null)throw new InvalidOperationException("请在 Windows 语言设置中安装文字识别包，或在清帧里选择已安装的识别语言。");
             var engine=OcrEngine.TryCreateFromLanguage(choice);
             if(engine==null)throw new InvalidOperationException("无法启动 Windows 文字识别，请检查识别语言。");
@@ -89,12 +116,11 @@ namespace QingFrame
                     results.Add(new ScreenText(text.Trim(),bounds,bg));
                 }
             }
-            if(results.Count==0)throw new InvalidOperationException("未识别到文字，请放大选区中的文字或切换识别语言。");
             return results;
         }
 
         //在文字上下边缘和字间采样，选取常见色，兼顾深色界面和浅色文档。
-        static Color BackgroundColor(byte[] pixels,int width,int height,Rect r)
+        public static Color BackgroundColor(byte[] pixels,int width,int height,Rect r)
         {
             int left=Math.Max(0,(int)r.Left-1),right=Math.Min(width-1,(int)r.Right+1);
             int top=Math.Max(0,(int)r.Top-1),bottom=Math.Min(height-1,(int)r.Bottom+1);

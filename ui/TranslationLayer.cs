@@ -28,21 +28,25 @@ namespace QingFrame
                 if(bounds.IsEmpty||bounds.Width<=1||bounds.Height<=1)continue;
                 var bg=line.Background;
                 var ink=bg.R*299+bg.G*587+bg.B*114>143000?Ui.Ink:Brushes.White;
+                //按字形高度排版，避免字体行距把短菜单里的汉字再次压小。
                 var text=new FormattedText(value,CultureInfo.CurrentCulture,FlowDirection.LeftToRight,
-                    face,Math.Max(10,bounds.Height),ink,1);
-                double factor=Math.Min(bounds.Height/text.Height,bounds.Width/Math.Max(1,text.Width));
-                double top=bounds.Top+(bounds.Height-text.Height*factor)/2;
+                    face,Math.Max(12,Math.Round(line.Bounds.Height*.9)),ink,1);
+                double left=Math.Max(bounds.Left,Math.Round(area.X+line.Bounds.Left));
+                double width=Math.Min(area.Right,bounds.Right+line.ExtraWidth)-left;
+                double factor=Math.Min(1,Math.Min(bounds.Height/Math.Max(1,text.Extent),width/Math.Max(1,text.Width)));
+                double top=Math.Round(bounds.Top+(bounds.Height-text.Height*factor)/2);
                 var row=new DrawingGroup();
                 using(var dc=row.Open())
                 {
                     dc.DrawRectangle(new SolidColorBrush(bg),null,bounds);
-                    dc.PushTransform(new MatrixTransform(factor,0,0,factor,bounds.Left,top));
+                    dc.PushTransform(new MatrixTransform(factor,0,0,factor,left,top));
                     dc.DrawText(text,new Point());
                     dc.Pop();
                 }
                 finished.Children.Add(row);
             }
             if(finished.Children.Count==0)throw new InvalidOperationException("没有需要替换的文字，已保留原图。");
+            finished.ClipGeometry=new RectangleGeometry(area);
             finished.Freeze();
         }
 
@@ -50,7 +54,7 @@ namespace QingFrame
         public void Reveal(Action refresh)
         {
             if(!SystemParameters.ClientAreaAnimation)return;
-            var group=new DrawingGroup();
+            var group=new DrawingGroup{ClipGeometry=finished.ClipGeometry};
             motion=group;
             int step=(finished.Children.Count+11)/12;
             for(int i=0;i<finished.Children.Count;i+=step)

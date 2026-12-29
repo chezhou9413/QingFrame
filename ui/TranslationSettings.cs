@@ -1,8 +1,10 @@
 using System;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using Windows.Media.Ocr;
 
 namespace QingFrame
 {
@@ -24,10 +26,11 @@ namespace QingFrame
             WindowStartupLocation=WindowStartupLocation.CenterOwner;
             Panel.Padding=new Thickness(16,10,16,16);
             Header("文字识别与翻译","translate",Ui.Label("截图",12,Ui.Sub));
-            var languages=ScreenText.Languages();
-            source.ItemsSource=languages;
+            source.ItemsSource=new[]{new {DisplayName="中英文 · 本地模型",LanguageTag=""}}
+                .Concat(OcrEngine.AvailableRecognizerLanguages.Where(x=>!ScreenText.Bilingual(x.LanguageTag))
+                    .Select(x=>new {x.DisplayName,x.LanguageTag})).ToArray();
             string current=TranslationConfig.Language;
-            source.SelectedItem=ScreenText.Preferred(languages,current);
+            source.SelectedValue=ScreenText.Bilingual(current)?"":current;
             target.ItemsSource=new[]{"简体中文","繁體中文","English","日本語","한국어","Français","Deutsch","Español"};
             var pair=new Grid();
             pair.ColumnDefinitions.Add(new ColumnDefinition());
@@ -69,7 +72,7 @@ namespace QingFrame
                 secret.Clear();
                 Warn("地址已更改，请重新填写对应的密钥。");
             };
-            if(languages.Length==0)Warn("请先在 Windows 语言选项安装文字识别包。");
+            if(source.SelectedIndex<0)Warn("所选语言包已不可用，请重新选择识别语言。");
             PreviewKeyDown+=(s,e)=>{if(e.Key==Key.Escape){e.Handled=true;Close();}};
         }
 

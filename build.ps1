@@ -26,10 +26,10 @@ try {
 
     cargo build --release --locked --target x86_64-pc-windows-gnullvm --target-dir target
     if ($LASTEXITCODE) { throw 'Rust 组件编译失败。' }
-    #使用系统自带的 WinRT 识别组件，不另带 OCR 模型。
+    #通过系统的 Windows ML 运行中英文模型，其他语言使用 Windows 识别包。
     $meta = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows Kits\Installed Roots').KitsRoot10
     $sdk = Get-ChildItem -LiteralPath "$meta\References" -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-    $contracts = Get-ChildItem -Path "$sdk\Windows.Foundation.FoundationContract","$sdk\Windows.Foundation.UniversalApiContract" -Recurse -Filter '*.winmd'
+    $contracts = Get-ChildItem -Path "$sdk\Windows.Foundation.FoundationContract","$sdk\Windows.Foundation.UniversalApiContract","$sdk\Windows.AI.MachineLearning.MachineLearningContract" -Recurse -Filter '*.winmd'
     $winrt = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\System.Runtime.WindowsRuntime.dll'
     $references = @(
         "$refs\PresentationCore.dll","$refs\PresentationFramework.dll","$refs\WindowsBase.dll","$refs\System.Xaml.dll",
@@ -43,6 +43,24 @@ try {
     Copy-Item -LiteralPath 'target\x86_64-pc-windows-gnullvm\release\QingFrame.exe' -Destination $bundle
     Copy-Item -LiteralPath 'README.md' -Destination $bundle
     Get-ChildItem -LiteralPath 'licenses' -File | Copy-Item -Destination $notice
+
+    #只提取检测和识别权重，运行时无需 Python，也不联网下载模型。
+    $wheel = Join-Path $PSScriptRoot 'target\rapidocr_onnxruntime-1.4.4-py3-none-any.whl'
+    if (!(Test-Path -LiteralPath $wheel)) {
+        Invoke-WebRequest -Uri 'https://files.pythonhosted.org/packages/ba/12/1e5497183bdbe782dbb91bad1d0d2297dba4d2831b2652657f7517bfc6df/rapidocr_onnxruntime-1.4.4-py3-none-any.whl' -OutFile $wheel
+    }
+    if ((Get-FileHash -LiteralPath $wheel -Algorithm SHA256).Hash -ne '971D7D5F223A7A808662229DF1EF69893809D8457D834E6373D3854BC1782CBF') {
+        throw '文字识别模型包校验不符。'
+    }
+    $archive = [IO.Compression.ZipFile]::OpenRead($wheel)
+    try {
+        foreach ($kind in 'det','rec') {
+            $file = "ch_PP-OCRv4_$($kind)_infer.onnx"
+            $entry = $archive.GetEntry("rapidocr_onnxruntime/models/$file")
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, "$bin\$file", $true)
+        }
+    }
+    finally { $archive.Dispose() }
 
     #固定采集组件版本，使用前验证官方发布包。
     $version = '2026-12-28-git-d65878e7c9'

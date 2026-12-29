@@ -38,7 +38,7 @@ Windows 11 x64 的快捷录屏与区域截图工具。选区录屏保留原始�
 
 ### 文字识别与翻译
 
-- **提取文字**。框选后点「提取文字」或按 `Ctrl + Shift + C`，即可把识别出的原文按行复制到剪贴板。识别由本机 Windows 完成，无需 API 密钥。可以在「设置 → 截图识别与翻译 → 配置」选择已安装的识别语言。若列表里缺少所需语言，请在 Windows 的语言选项中安装对应的文字识别包。
+- **提取文字**。框选后点「提取文字」或按 `Ctrl + Shift + C`，即可按行复制原文。同一行的菜单和快捷键之间保留制表符。默认使用随包的中英文模型，离线识别界面小字，无需密钥。其他语言可在「设置 → 截图识别与翻译 → 配置」中选择 Windows 已安装的识别包。
 - **配置接口**。在配置页填写密钥，默认使用 [DeepSeek 官方接口](https://api-docs.deepseek.com/zh-cn/) 和 `deepseek-flash`，目标语言为简体中文。也可填写兼容 Chat Completions 的基础地址或完整地址和模型名。远程服务使用 HTTPS，本机回环地址可使用 HTTP。
 - **翻译选区**。点「翻译」或按 `Ctrl + T`。等待时会高亮识别出的文字，完成后译文按行淡入。再按 `Ctrl + T` 切换原文和译文，无需重复请求。`Ctrl + Z` 和 `Ctrl + Y` 可整组撤销和恢复翻译。复制或保存图片时使用当前选择的版本，动效不会进入图片。
 - **发送范围**。翻译会把选区中识别出的文字去重后批量发送给所配置的服务，不上传截图文件。默认需主动触发。开启「选区完成后自动翻译」后，每次框选或调整选区完成都可能发送文字并产生费用。按 `Esc` 可取消等待，已发送的请求无法撤回。涉及敏感内容时请关闭自动翻译。
@@ -59,12 +59,14 @@ rustup target add x86_64-pc-windows-gnullvm
 ./build.ps1
 ```
 
-如 Visual Studio 未注册到 vswhere，使用 `-Csc` 参数传入 Roslyn 目录中 csc.exe 的完整路径。输出在 `target\QingFrame`。构建脚本获取固定版本的 FFmpeg 并验证 SHA-256，也可用 `-FfmpegArchive` 指定已下载的同版压缩包。
+如 Visual Studio 未注册到 vswhere，使用 `-Csc` 参数传入 Roslyn 目录中 csc.exe 的完整路径。输出在 `target\QingFrame`。构建脚本下载固定版本的 FFmpeg 和文字识别模型包并验证 SHA-256。可用 `-FfmpegArchive` 指定已下载的同版 FFmpeg 压缩包。发布时保留 `bin` 中的两个 ONNX 文件。
 
 - `src/` 包含 Rust 托盘、快捷键、WASAPI、录制及导出逻辑。
 - `ui/` 包含按需加载的 WPF 选区、标注、预览和设置窗口。
 - `assets/` 包含应用图标和 Windows 资源清单。
 
 ## 第三方组件
+
+中英文识别通过 Windows ML 运行 [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) 的 PP-OCRv4 检测与识别模型。ONNX 文件取自 [RapidOCR 1.4.4](https://pypi.org/project/rapidocr-onnxruntime/1.4.4/)，原样分发，许可见 `licenses/PP-OCRv4-Apache-2.0.txt`。只在识别时加载，无需安装 Python。
 
 清帧通过独立进程调用 [Gyan 的 FFmpeg Windows 构建](https://github.com/GyanD/codexffmpeg/releases/tag/2026-12-28-git-d65878e7c9)。对应的 [FFmpeg 源码](https://github.com/FFmpeg/FFmpeg/tree/d65878e7c9) 和构建信息可用于核对版本。程序包的 `licenses` 目录包含该构建的 GPL v3 许可、构建说明和 Rust 依赖许可。
