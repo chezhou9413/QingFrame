@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -22,12 +23,14 @@ namespace QingFrame
         CancellationTokenSource reading;
         List<ScreenText> recognized;
         TranslationLayer Layer=>marks.FirstOrDefault(m=>m.Translation!=null)?.Translation;
+        string translationIssue;
+        string TranslationNotice=>translationIssue??Layer?.Notice;
 
         //提取原文直接复制，翻译按钮在有译文时负责对照原图。
         void AddTextActions(StackPanel row)
         {
             var extract=Ui.Button("提取文字",()=>ReadSelection(true),"scan",false,"本机识别并复制原文  Ctrl+Shift+C");
-            translate=Ui.Button("翻译",()=>ReadSelection(false),"translate",false,"翻译选区文字  Ctrl+T");
+            translate=Ui.Button("翻译",()=>ReadSelection(false,retranslate:Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)),"translate");
             extract.Margin=new Thickness(4,0,4,0);
             translate.Margin=new Thickness(0,0,4,0);
             translate.Background=Ui.Mint;
@@ -41,6 +44,7 @@ namespace QingFrame
         void SelectionChanged()
         {
             recognized=null;
+            translationIssue=null;
             marks.RemoveAll(m=>m.Translation!=null);
             if(undone.Any(m=>m.Translation!=null))undone.Clear();
             History();
@@ -51,13 +55,14 @@ namespace QingFrame
         void UpdateTextActions(string status=null)
         {
             var layer=Layer;
-            string label=status??(layer==null?"翻译":layer.Visible?"原文":"译文");
+            string label=status??(layer==null?(translationIssue==null?"翻译":"重译"):layer.Visible?"原文":"译文");
             var caption=Ui.Label(label,12,Ui.Accent,true);
             caption.Margin=new Thickness(4,0,0,0);
             translate.Padding=new Thickness(6,0,6,0);
             translate.Content=Ui.Row(Ui.Icon(status==null?"translate":"close",Ui.Accent),caption);
-            translate.ToolTip=status==null?"翻译或对照原文  Ctrl+T":"取消  Esc";
+            translate.ToolTip=status==null?"翻译或对照原文  Ctrl+T\n重新翻译  Shift+单击 或 Ctrl+Shift+T":"取消  Esc";
             screenshotCopy.IsEnabled=screenshotSave.IsEnabled=reading==null;
+            if(locked)ArrangeTools();
         }
 
         //等待接口时只让一个绘图层改变透明度，无需反复重绘整张截图。
@@ -120,12 +125,13 @@ namespace QingFrame
         }
 
         //只有用户明确触发或主动开启自动翻译，才会请求接口。
-        async void ReadSelection(bool copy,bool automatic=false)
+        async void ReadSelection(bool copy,bool automatic=false,bool retranslate=false)
         {
             if(!locked||dragging)return;
             if(CancelReading()&&!copy)return;
             CommitText();
-            if(!copy&&ToggleTranslation())return;
+            if(!copy&&!retranslate&&ToggleTranslation())return;
+            translationIssue=null;
             var selection=box.Rect;
             using(var job=new CancellationTokenSource())
             {
@@ -152,9 +158,9 @@ namespace QingFrame
                         var frame=RenderSelection(true);
                         frame.Freeze();
                         string language=TranslationConfig.Language;
-                        var result=await Task.Run(()=>ScreenText.Recognize(frame,language,cancel),cancel);
+                        var detected=await Task.Run(()=>ScreenText.Recognize(frame,language,cancel),cancel);
                         cancel.ThrowIfCancellationRequested();
-                        recognized=result;
+                        recognized=detected;
                     }
                     var lines=recognized;
                     if(copy)
@@ -163,18 +169,29 @@ namespace QingFrame
                         Close();
                         return;
                     }
-                    UpdateTextActions("翻译中");
+                    UpdateTextActions(retranslate?"重译中":"翻译中");
                     Highlight(lines,selection);
-                    var layer=await Task.Run(async ()=>{
-                        var text=lines.Where(l=>l.CanTranslate).Select(l=>l.Text).ToArray();
-                        if(text.Length==0)throw new InvalidOperationException("选区内没有需要翻译的文字。");
-                        var result=await TranslationApi.Translate(config,text,cancel).ConfigureAwait(false);
-                        cancel.ThrowIfCancellationRequested();
-                        return new TranslationLayer(lines,result,selection);
-                    },cancel);
+                    var status=new Progress<string>(s=>{if(reading==job)UpdateTextActions(s);});
+                    var text=lines.Where(l=>l.CanTranslate).Select(l=>l.Text);
+                    var result=await Task.Run(()=>TranslationApi.Translate(config,text,status,cancel),cancel);
+                    cancel.ThrowIfCancellationRequested();
+                    if(result.Notice!=null&&Layer!=null&&Layer.Notice==null)
+                    {
+                        translationIssue="重译不完整，已保留上次译文";
+                        return;
+                    }
+                    if(!result.Items.Any(pair=>pair.Key!=pair.Value))
+                    {
+                        translationIssue=result.Notice??"译文与原文相同";
+                        return;
+                    }
+                    var layer=await Task.Run(()=>new TranslationLayer(lines,result.Items,selection,result.Notice),cancel);
                     cancel.ThrowIfCancellationRequested();
                     layer.Reveal(canvas.InvalidateVisual);
-                    AddMark(new Mark{Translation=layer});
+                    //新译文就绪后才原位替换，取消或请求失败时保留旧图层和标注顺序。
+                    var currentTranslation=marks.FirstOrDefault(m=>m.Translation!=null);
+                    if(currentTranslation==null)AddMark(new Mark{Translation=layer});
+                    else currentTranslation.Translation=layer;
                 }
                 catch(OperationCanceledException)
                 {

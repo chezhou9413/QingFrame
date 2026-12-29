@@ -195,6 +195,8 @@ namespace QingFrame
             var r=box.Rect;
             if(r.IsEmpty)return;
             info.Text=(target!=IntPtr.Zero?"窗口  ":"")+$"{r.Width:0} × {r.Height:0}";
+            if(shot&&locked&&reading==null&&TranslationNotice!=null)
+                info.Text+="  ·  "+TranslationNotice+"  ·  Ctrl+Shift+T 重译";
             var available=new Size(double.PositiveInfinity,double.PositiveInfinity);
             badge.Measure(available);
             double x=r.Left*Scale,y=r.Top*Scale;
@@ -236,8 +238,12 @@ namespace QingFrame
             if(editor!=null){if(e.Key==Key.Enter){CommitText();e.Handled=true;}return;}
             if(!locked)return;
             if(e.Key==Key.Enter){Accept();e.Handled=true;return;}
-            if(shot&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&e.Key==Key.C)
-            {ReadSelection(true);e.Handled=true;return;}
+            if(shot&&Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)&&(e.Key==Key.C||e.Key==Key.T))
+            {
+                if(!e.IsRepeat)ReadSelection(e.Key==Key.C,retranslate:e.Key==Key.T);
+                e.Handled=true;
+                return;
+            }
             if(!shot||Keyboard.Modifiers!=ModifierKeys.Control)return;
             switch(e.Key)
             {

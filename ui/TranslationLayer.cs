@@ -12,11 +12,13 @@ namespace QingFrame
     {
         readonly DrawingGroup finished=new DrawingGroup();
         DrawingGroup motion;
+        public readonly string Notice;
         public bool Visible=true;
 
         //把识别到的原图坐标转换为屏幕坐标，按文字块大小排版。
-        public TranslationLayer(List<ScreenText> lines,Dictionary<string,string> translated,Rect area)
+        public TranslationLayer(List<ScreenText> lines,Dictionary<string,string> translated,Rect area,string notice)
         {
+            Notice=notice;
             var face=new Typeface(Ui.Font,FontStyles.Normal,FontWeights.Medium,FontStretches.Normal);
             foreach(var line in lines)
             {
